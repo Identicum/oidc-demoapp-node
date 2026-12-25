@@ -1,31 +1,29 @@
-# oauth-demoapp-spring
-OpenID Connect demo app using NodeJS.
+# oidc-demoapp-node with Docker
 
-## Source
-Source code can be found at: https://github.com/Identicum/oidc-demoapp-node
+How to build and run the [OpenID Connect demo app](../README.md) as a container.
 
-## Usage
+> The image is affected by the startup issue described in the [main README](../README.md).
 
-### Install
+## Build
 
-Pull `identicum/oidc-demoapp-node` from the Docker repository:
+```sh
+git clone https://github.com/Identicum/oidc-demoapp-node.git
+cd oidc-demoapp-node/docker
+docker build -t identicum/oidc-demoapp-node .
+```
 
-    docker pull identicum/oidc-demoapp-node
+The build clones `master` from GitHub, so local changes are not included in the image.
 
+## Configure
 
-Or build `identicum/oidc-demoapp-node` from source:
+The image has no configuration file. Get the [sample `.env`](../source/.env) and edit it for your environment; the variables are described in the [main README](../README.md#configure).
 
-    git clone https://github.com/Identicum/oidc-demoapp-node.git
-    cd oidc-demoapp-node/docker
-    docker build -t identicum/oidc-demoapp-node .
+## Run
 
-### Run
+Mount your `.env` file and publish the port set in `server_port` (`3000` in the sample file):
 
-#### Customize your environment
-* Get base file from https://github.com/Identicum/oidc-demoapp-node/blob/master/source/.env
-* Customize to your environment
+```sh
+docker run -p 80:3000 -v $(pwd)/.env:/usr/src/app/.env:ro identicum/oidc-demoapp-node
+```
 
-#### Run the container
-Run the image, binding associated ports, and mounting your custom envronment:
-
-    docker run -p 80:3000 -v $(pwd)/.env:/usr/src/app/.env:ro identicum/oidc-demoapp-node
+`app_uri` must match the published address: `http://<hostname>` in this example.
