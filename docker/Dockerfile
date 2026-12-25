@@ -1,16 +1,19 @@
-FROM node:12.4-alpine
+# Build from the root of the repository: docker build -f docker/Dockerfile .
+FROM node:26-alpine
+
+ENV NODE_ENV=production
 
 WORKDIR /usr/src/app/
 
-RUN apk update && \
-    apk upgrade && \
-    apk add --no-cache git
+COPY source/package.json source/package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
 
-RUN git clone https://github.com/Identicum/oidc-demoapp-node.git /oidc-demoapp-node && \
-    cp /oidc-demoapp-node/source/package* . && \
-    npm install
+# source/.env is only a sample, so it isn't copied
+COPY source/app.js ./
+COPY source/app ./app
+COPY source/public ./public
+COPY source/views ./views
 
-RUN cp -r /oidc-demoapp-node/source/* . && \
-    npm build
+EXPOSE 3000
 
-CMD ["npm", "start"]
+CMD ["node", "app.js"]

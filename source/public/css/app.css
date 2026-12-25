@@ -1,0 +1,21 @@
+body {
+	padding-top: 85px;
+}
+.navbar {
+	background-color: rgba(0, 0, 0, 0.8);
+	color: #ffffff;
+	min-height: 65px;
+}
+.navbar-brand img {
+	max-width: 140px;
+}
+.navbar-nav .nav-item {
+	color: #ffffff;
+	text-decoration: none;
+}
+thead th {
+	color: #00b4c5 !important;
+}
+code {
+	overflow-wrap: anywhere;
+}

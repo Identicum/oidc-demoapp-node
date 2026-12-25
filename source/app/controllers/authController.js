@@ -1,133 +1,135 @@
-var uuid = require('node-uuid');
-const { Issuer } = require('openid-client');
-const { loggers } = require('winston')
-const logger = loggers.get('logger')
+"use strict";
 
-const callback_signin = process.env.app_uri+'/oidc-signin';
-const callback_signout = process.env.app_uri+'/oidc-signout';
+const { inspect } = require('node:util');
+const oidc = require('openid-client');
+const logger = require('../logger');
+
+const callback_signin = process.env.app_uri + '/oidc-signin';
+const callback_signout = process.env.app_uri + '/oidc-signout';
 const timeout = parseInt(process.env.timeout) || 5000;
 const scope = process.env.scope || 'openid profile refresh_token';
 const acr_values = process.env.acr_values || 'auth_ldap_server';
-const idp_logout = process.env.idp_logout || false;
+const idp_logout = process.env.idp_logout === 'true';
 
-Issuer.defaultHttpOptions.timeout = timeout;
+logger.info('Redirect URI  → ' + callback_signin);
+logger.info('Redirect URI Logout  → ' + callback_signout);
+logger.info('Scopes values set  → ' + scope);
+logger.info('Acr values set  → ' + acr_values);
+logger.info('IDP logout value set  → ' + idp_logout);
+logger.info('IDP timeout value set  → ' + timeout);
 
-logger.info('Redirect URI  → '+callback_signin)
-logger.info('Redirect URI Logout  → '+callback_signout)
-logger.info('Scopes values set  → '+scope)
-logger.info('Acr values set  → '+acr_values)
-logger.info('IDP logout value set  → '+idp_logout)
-logger.info('IDP timeout value set  → '+timeout)
+// Read the IdP's discovery document and configure the client
+const getConfig = async () => {
+    logger.debug('Discovering the IdP');
+    const issuer = new URL(process.env.issuer_uri);
+    // Validate the signature of the ID token, not only its claims
+    const execute = [oidc.enableNonRepudiationChecks];
+    if (issuer.protocol === 'http:') {
+        // openid-client only accepts https by default
+        execute.push(oidc.allowInsecureRequests);
+    }
+    const config = await oidc.discovery(
+        issuer,
+        process.env.client_id,
+        undefined,
+        oidc.ClientSecretBasic(process.env.client_secret),
+        { execute, timeout: timeout / 1000 },
+    );
+    logger.debug('Discover done');
+    return config;
+};
 
-let getClient = function(){
-    // Return new promise
-    logger.debug('Discovering the client')
-    return new Promise(function(resolve, reject) {
-        Issuer.discover(process.env.issuer_uri)
-        .then(function (issuer) {
-            logger.debug('Discover done')
-            client = new issuer.Client({
-                client_id: process.env.client_id,
-                client_secret: process.env.client_secret
-            }); // => Client
-            resolve(client);
-        }).catch(function(err){
-            logger.debug('Discover fail')
-            logger.error(err)
-            reject(err);
-        });
-    });
-}
+// Log the error and show it in the error page
+const fail = (res, step, err) => {
+    logger.error(step + ' failed: ' + inspect(err));
+    let message = err.error_description || err.error || err.message;
+    if (err.cause instanceof Error) {
+        // For example, why a request to the IdP failed (connection refused, untrusted certificate...)
+        message += ': ' + (err.cause.message || err.cause.code);
+    }
+    res.redirect('/error.html?errorMessage=' + encodeURIComponent(message));
+};
 
+// Send the authorization request to the IdP
+exports.login = async (req, res) => {
+    try {
+        const config = await getConfig();
+        const state = oidc.randomState();
+        const code_verifier = oidc.randomPKCECodeVerifier();
+        req.session.checks = { state, code_verifier };
 
-// Send permission authorization to client
-exports.login = function(req, res) {
-    getClient().then(function(client){
-        /* start authentication request */
-        req.session['checks'] = {
-            state: uuid.v4(),
-        };
-        const session = req.session['checks'];
-        const state = session.state;
-
-        logger.debug('Send authorization request to client')
-        var URL = client.authorizationPost({
+        logger.debug('Send authorization request to the IdP');
+        const url = oidc.buildAuthorizationUrl(config, {
             redirect_uri: callback_signin,
-            scope: scope,
-            acr_values: acr_values,
-            state: state,
-        }); // => String (URL)
-        res.send(URL);
-    }).catch(function(err){
-        logger.debug('Fail in authorization request')
-        logger.error(err)
-        res.status(500).redirect(`/error.html?errorMessage=${err}`);
-    });
-};
-
-// Send logout to client
-exports.logout = function(req, res) {
-    getClient().then(function(client){
-        if(idp_logout === "true"){
-            try {
-                logger.debug('Send the redirect to logout uri')
-                var URL = client.endSessionUrl({
-                    post_logout_redirect_uri: callback_signout,
-                });
-                req.session.logged = null;
-                res.redirect(URL);
-            } catch(err){
-                logger.debug('Fail in generate the uri for logout')
-                logger.error(err)
-                logger.debug('Clean the session only and redirect to logout.html')
-                // cannot get the end_session_endpoint from the issuer. Then only clean the session and redirect to home
-                req.session.logged = null;
-                res.redirect('/logout.html');
-            };
-        } else {
-            logger.debug('Clean the session only and redirect to logout.html')
-            req.session.logged = null;
-            res.redirect('/logout.html');
-        }
-    }).catch(function(err){
-        res.status(500).redirect(`/error.html?errorMessage=${err}`);
-    });
-};
-
-// Callback authentication recive from client
-exports.callback = function(req, res) {
-    getClient().then(function(client){
-        logger.debug('Validation the authorization callback')
-        client.authorizationCallback(callback_signin, req.query, req.session['checks']) // => Promise
-        .then(function (tokenSet) {
-            logger.debug('Validation ok, access token received')
-            req.session.logged = true;
-            userinfoPromise = client.userinfo(tokenSet.access_token);
-
-            logger.debug('Request to user-info')
-            // Evenly, it's possible to use .catch
-            Promise.all([userinfoPromise]).then(values => {
-                logger.debug('Satisfactory request')
-                req.session.token = tokenSet;
-                req.session.claims =  tokenSet.claims;
-                req.session.userinfo = values[0];
-
-                res.redirect(`/welcome`);
-            }).catch(function(err) {
-                logger.debug('Fail in request')
-                if (err instanceof ERR_ASSERTION) {
-                    logger.error("Assertion error "+err);
-                } else {
-                    logger.error(err)
-                    res.status(500).redirect(`/error.html?errorMessage=${err}`);
-                }
-            });
-        }).catch(function(err){
-            logger.debug('Fail in validation the authorization callback')
-            logger.error(err)
-            res.status(500).redirect(`/error.html?errorMessage=${err}`);
+            scope,
+            acr_values,
+            state,
+            code_challenge: await oidc.calculatePKCECodeChallenge(code_verifier),
+            code_challenge_method: 'S256',
         });
-    }).catch(function(err){
-        res.status(500).redirect(`/error.html?errorMessage=${err}`);
-    });
+        res.redirect(url.href);
+    } catch (err) {
+        fail(res, 'Login', err);
+    }
+};
+
+// Receive the authorization response from the IdP
+exports.callback = async (req, res) => {
+    try {
+        const checks = req.session.checks;
+        delete req.session.checks;
+        if (!checks) {
+            throw new Error('There is no login in progress in this session');
+        }
+
+        const config = await getConfig();
+        const current_url = new URL(callback_signin);
+        current_url.search = new URL(req.originalUrl, callback_signin).search;
+
+        logger.debug('Validate the authorization response and request the tokens');
+        const token = await oidc.authorizationCodeGrant(config, current_url, {
+            expectedState: checks.state,
+            pkceCodeVerifier: checks.code_verifier,
+            idTokenExpected: true,
+        });
+        const claims = token.claims();
+
+        logger.debug('Request the userinfo');
+        const userinfo = await oidc.fetchUserInfo(config, token.access_token, claims.sub);
+
+        Object.assign(req.session, { logged: true, token, claims, userinfo });
+        res.redirect('/welcome');
+    } catch (err) {
+        fail(res, 'Callback', err);
+    }
+};
+
+// End the app's session and, if configured, the IdP's
+exports.logout = async (req, res) => {
+    try {
+        const id_token = req.session.token?.id_token;
+        await new Promise((resolve, reject) => {
+            req.session.destroy((err) => err ? reject(err) : resolve());
+        });
+
+        if (!idp_logout) {
+            logger.debug('Session closed only in the app');
+            return res.redirect('/logout.html');
+        }
+        const config = await getConfig();
+        if (!config.serverMetadata().end_session_endpoint) {
+            logger.debug('The IdP has no end_session_endpoint: session closed only in the app');
+            return res.redirect('/logout.html');
+        }
+
+        logger.debug('Send logout request to the IdP');
+        // openid-client adds the client_id
+        const params = { post_logout_redirect_uri: callback_signout };
+        if (id_token) {
+            params.id_token_hint = id_token;
+        }
+        res.redirect(oidc.buildEndSessionUrl(config, params).href);
+    } catch (err) {
+        fail(res, 'Logout', err);
+    }
 };
