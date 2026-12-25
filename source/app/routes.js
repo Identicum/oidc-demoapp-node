@@ -1,12 +1,14 @@
-const app = module.exports = require('express')();
-const express = require('express');
-const path = require('path');
+"use strict";
 
-// require controller modules.
-var auth_controller = require('./controllers/authController');
+const path = require('node:path');
+const express = require('express');
+const auth_controller = require('./controllers/authController');
+
+const router = module.exports = express.Router();
+const public_dir = path.join(__dirname, '..', 'public');
 
 // middleware function to check for logged-in users
-var sessionChecker = (req, res, next) => {
+const sessionChecker = (req, res, next) => {
   if (req.session.logged) {
     res.redirect('/welcome');
   } else {
@@ -15,18 +17,17 @@ var sessionChecker = (req, res, next) => {
 };
 
 // route for Home-Page
-app.route("/").get(sessionChecker, (req, res) => {
+router.get('/', sessionChecker, (req, res) => {
   res.redirect('/home.html');
 });
 
 // route for user logged
-app.get('/welcome', (req, res) => {
+router.get('/welcome', (req, res) => {
   if (req.session.logged) {
-    res.render("welcome",{
+    res.render('welcome', {
       token: req.session.token,
-      claims:req.session.claims,
+      claims: req.session.claims,
       userinfo: req.session.userinfo,
-      introspect: req.session.introspect
     });
   } else {
     res.redirect('/');
@@ -34,25 +35,25 @@ app.get('/welcome', (req, res) => {
 });
 
 // route for user logout
-app.get('/logout', auth_controller.logout);
+router.get('/logout', auth_controller.logout);
 
 // route for user Login
-app.route('/login').get(sessionChecker, auth_controller.login)
+router.get('/login', sessionChecker, auth_controller.login);
 
 // route for callback from authentication OpenID
-app.route('/oidc-signin').get(sessionChecker, auth_controller.callback)
+router.get('/oidc-signin', sessionChecker, auth_controller.callback);
 
 // route for callback from logout OpenID
-app.route("/oidc-signout").get(sessionChecker, (req, res) => {
+router.get('/oidc-signout', sessionChecker, (req, res) => {
   res.redirect('/logout.html');
 });
 
-// App middleware
-app.use('/resources', express.static('public/'));
-
-app.use(express.static('public/'));
+// Static files. Bootstrap is served from its npm package, so the pages work without internet access
+router.use('/vendor/bootstrap', express.static(path.dirname(require.resolve('bootstrap/dist/css/bootstrap.min.css'))));
+router.use('/resources', express.static(public_dir));
+router.use(express.static(public_dir));
 
 // route for handling 404 requests(unavailable routes)
-app.get('*', (req, res) => {
-  res.status(404).redirect(`/error.html?errorMessage=Page not found`);
+router.use((req, res) => {
+  res.redirect('/error.html?errorMessage=' + encodeURIComponent('Page not found'));
 });

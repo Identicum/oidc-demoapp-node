@@ -1,0 +1,41 @@
+name: test
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm test
+
+  # Checks that the image builds and starts; it isn't published
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f docker/Dockerfile -t oidc-demoapp-node .
+      - run: docker run -d --name demoapp -p 3000:3000 -v "$PWD/source/.env:/usr/src/app/.env:ro" oidc-demoapp-node
+      - run: curl -sSf --retry 10 --retry-delay 1 --retry-all-errors http://localhost:3000/vendor/bootstrap/bootstrap.min.css -o /dev/null
+      - run: curl -sSf http://localhost:3000/home.html
+      - if: always()
+        run: docker logs demoapp

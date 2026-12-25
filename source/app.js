@@ -1,44 +1,42 @@
 "use strict";
 
-require('dotenv').config()
+require('dotenv').config({ quiet: true });
 
-const express = require("express");
-const exphbs = require('express-handlebars');
-var Handlebars = require('handlebars');
-const session = require("express-session");
-const logger = require('./app/logger')
-
+const crypto = require('node:crypto');
+const path = require('node:path');
+const express = require('express');
+const { engine } = require('express-handlebars');
+const session = require('express-session');
+const logger = require('./app/logger');
 const routes = require('./app/routes');
 
-let app = express();
+const app = express();
 
-app.use(session({
-  secret: '2C44-4D44-WppQ38S',
-  resave: true,
-  saveUninitialized: true,
-}));
-
-app.proxy = true;
-
-// Express https://expressjs.com
+// Behind a reverse proxy, trust its X-Forwarded-* headers
 app.enable('trust proxy');
 
-// Mount route
+// Sessions are kept in memory, so a random secret per start loses nothing
+app.use(session({
+  secret: process.env.session_secret || crypto.randomBytes(32).toString('hex'),
+  resave: false,
+  saveUninitialized: false,
+}));
+
+app.engine('.hbs', engine({
+  defaultLayout: 'basic',
+  extname: '.hbs',
+  helpers: {
+    json: (context) => JSON.stringify(context),
+  },
+}));
+app.set('view engine', '.hbs');
+app.set('views', path.join(__dirname, 'views'));
+
 app.use(routes);
 
-// Register Handlebars view engine
-app.engine('.hbs', exphbs({
-    defaultLayout: 'basic', 
-    extname: '.hbs',
-}));
-// Use Handlebars view engine
-app.set('view engine', '.hbs');
-
-
-Handlebars.registerHelper('json', function(context) {
-  return JSON.stringify(context);
-});
-
-app.listen(process.env.server_port, () => {
-  logger.debug('Demo app is running → PORT '+ process.env.server_port)
+const server = app.listen(process.env.server_port, (err) => {
+  if (err) {
+    throw err;
+  }
+  logger.debug('Demo app is running → PORT ' + server.address().port);
 });

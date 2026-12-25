@@ -2,17 +2,15 @@
 
 How to build and run the [OpenID Connect demo app](../README.md) as a container.
 
-> The image is affected by the startup issue described in the [main README](../README.md).
-
 ## Build
 
 ```sh
 git clone https://github.com/Identicum/oidc-demoapp-node.git
-cd oidc-demoapp-node/docker
-docker build -t identicum/oidc-demoapp-node .
+cd oidc-demoapp-node
+docker build -f docker/Dockerfile -t identicum/oidc-demoapp-node .
 ```
 
-The build clones `master` from GitHub, so local changes are not included in the image.
+Run the build from the root of the repository: the image is built from your local copy of the code.
 
 ## Configure
 
